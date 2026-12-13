@@ -1,0 +1,7 @@
+# 真实记忆与私有数据永不入库
+memory-packs/
+private/
+*.env
+*secret*
+*token*
+*key*
