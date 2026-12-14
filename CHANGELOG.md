@@ -1,5 +1,11 @@
 # 变更日志
 
+## v7（2026-12-14）
+- 新增个人 FDE 接入与运营层：`recipes/fde-four-audits.md`（流程/岗位/产出/资产四审产出映射到私有区 `memory/`，收尾强制唯一本周行动）、`recipes/five-roles-handoff.md`（研究员/策划/执行者/质检员/运营最小读写权限与 8 行标准交接格式，先拆执行者+质检员两岗）。
+- 新增 `templates/memory/fde_bad_examples.md` 预埋错例（全部虚构）：流程无主无门禁、资产悬空、行动过载、草稿滞留、规则无来源/过期各埋一处。
+- `tools/doctor.py` 新增四项检查（纯标准库、只报告不改写）：missing_owner/missing_human_gate、dangling_asset、focus_overload、stale_inbox/stale_rule；对预埋错例实测 7 项全检出，正常目录 0 误报。
+- `.gitignore` 新增 `/memory/`，私有区永不入库；不引入数据库或向量库。
+
 ## v6（2026-12-14）
 - README 重写：开头先说痛点（AI 记的易变事实过期了还当真的用），特点改写成五条具体好处，新增快速开始（克隆后跑 doctor.py 示例），版本更新收成一节。框架内容、脚本与模板未变。
 

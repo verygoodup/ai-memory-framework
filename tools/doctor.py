@@ -6,6 +6,12 @@
 2. 冲突：标注「冲突/待裁决」却没有取代关系，或同一收据状态值不合法。
 3. 悬空：待办/待确认没有负责人、触发条件或期限。
 另查收据字段是否齐全（来源、核查、状态、复核、取代，缺一即报）。
+个人 FDE 运营层四项检查（只报告不改写）：
+4. 流程无主/无门禁：workflows/*.md 缺「负责岗位」报 missing_owner，缺「须人把关」报 missing_human_gate。
+5. 资产悬空：assets/index.md 索引的相对路径不存在报 dangling_asset。
+6. 行动过载：inbox/weekly_action.md 中 status: active 超过 1 条报 focus_overload。
+7. 草稿滞留/规则老化：inbox 草稿超 7 天报 stale_inbox；quality_rules.md 规则缺样本来源或过复核期限报 stale_rule。
+templates/memory/fde_bad_examples.md 用「## <路径>」分节模拟上述文件，可直接自测。
 
 用法：
     python3 tools/doctor.py <文件或目录> [更多路径...] [--today YYYY-MM-DD]
@@ -81,7 +87,80 @@ def check_file(path, today):
         if ("待办" in text or "待确认" in text) and not any(
                 k in text for k in ("负责人", "触发", "期限", "截止")):
             findings.append(("悬空待办", lineno, "无负责人/触发条件/期限｜" + text[:80]))
+    rel = path.as_posix()
+    numbered = list(enumerate(lines, 1))
+    if path.name == "fde_bad_examples.md":
+        for vpath, buf in _sections(lines):
+            findings.extend(fde_checks(vpath, buf, today, path.parent))
+    else:
+        findings.extend(fde_checks(rel, numbered, today, path.parent))
+        # real inbox draft without explicit date: fall back to mtime
+        if "/inbox/" in "/" + rel and not rel.endswith("weekly_action.md") \
+                and not any(k == "stale_inbox" for k, _, _ in findings) and "日期" not in "\n".join(lines):
+            import datetime as _dt
+            mtime = _dt.date.fromtimestamp(path.stat().st_mtime)
+            if mtime < today - timedelta(days=7):
+                findings.append(("stale_inbox", 0, f"草稿修改日期 {mtime} 超 7 天未转正/清理｜" + rel))
     return findings
+
+
+ASSET_PATH_RE = re.compile(r"`([^`]+\.(?:py|md|txt|json|ya?ml|sh))`")
+ACTIVE_RE = re.compile(r"status\s*[:：]\s*active|状态\s*[:：]\s*active", re.I)
+
+
+def _sections(lines):
+    """Yield (virtual_path, [(lineno, text), ...]) for ## <path> sections."""
+    current, buf = None, []
+    for lineno, line in enumerate(lines, 1):
+        m = re.match(r"##\s+(\S+/\S+\.md)\s*$", line.strip())
+        if m:
+            if current:
+                yield current, buf
+            current, buf = m.group(1), []
+        elif current:
+            buf.append((lineno, line))
+    if current:
+        yield current, buf
+
+
+def fde_checks(rel, numbered_lines, today, base_dir):
+    """FDE checks for one real or virtual file. rel uses forward slashes."""
+    findings = []
+    text = "\n".join(t for _, t in numbered_lines)
+    first = numbered_lines[0][0] if numbered_lines else 0
+    if "/workflows/" in "/" + rel or rel.startswith("workflows/"):
+        if "负责岗位" not in text:
+            findings.append(("missing_owner", first, "流程缺负责岗位｜" + rel))
+        if "须人把关" not in text:
+            findings.append(("missing_human_gate", first, "流程缺须人把关标记｜" + rel))
+    if rel.endswith("assets/index.md"):
+        for lineno, line in numbered_lines:
+            for cand in ASSET_PATH_RE.findall(line):
+                if "://" in cand or cand.startswith("/"):
+                    continue
+                if not (base_dir / cand).exists() and not (Path.cwd() / cand).exists():
+                    findings.append(("dangling_asset", lineno, "索引路径不存在：" + cand))
+    if rel.endswith("inbox/weekly_action.md"):
+        actives = [(n, t) for n, t in numbered_lines if ACTIVE_RE.search(t)]
+        if len(actives) > 1:
+            findings.append(("focus_overload", actives[1][0],
+                             f"活跃行动 {len(actives)} 条，超过 1 条｜" + rel))
+    if "/inbox/" in "/" + rel and not rel.endswith("weekly_action.md"):
+        dated = parse_date(text.split("日期", 1)[1][:20]) if "日期" in text else None
+        if dated and dated < today - timedelta(days=7):
+            findings.append(("stale_inbox", first, f"草稿日期 {dated} 超 7 天未转正/清理｜" + rel))
+    if rel.endswith("checklists/quality_rules.md"):
+        for lineno, line in numbered_lines:
+            t = line.strip()
+            if not t.startswith("- ") or "规则" not in t:
+                continue
+            review = parse_date(t.split("复核", 1)[1][:20]) if "复核" in t else None
+            if "来源" not in t and "样本" not in t:
+                findings.append(("stale_rule", lineno, "规则缺样本来源｜" + t[:80]))
+            elif review and review < today:
+                findings.append(("stale_rule", lineno, f"规则复核期限 {review} 已过｜" + t[:80]))
+    return findings
+
 
 
 def collect(paths):
